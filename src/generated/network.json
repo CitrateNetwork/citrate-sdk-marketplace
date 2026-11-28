@@ -1,0 +1,6 @@
+{
+  "chainId": 40204,
+  "genesisHash": "0xcf68634502b4fca1e977ac8dd35aa006bb40c04208d5cd55f1c2b508bba96631",
+  "book": "citrate-chain/contracts/addresses/40204.json",
+  "genesisSource": "citrate-chain/core/consensus/src/hardening.rs R1007_GENESIS"
+}
