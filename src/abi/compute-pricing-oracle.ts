@@ -13,4 +13,19 @@ export const computePricingOracleAbi = [
     ],
     outputs: [{ type: 'uint256' }],
   },
+  // X21: per-track update blocks, read before every price (estimateCost).
+  {
+    name: 'lastComputeUpdateBlock',
+    type: 'function',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ type: 'uint256' }],
+  },
+  {
+    name: 'lastSaltUpdateBlock',
+    type: 'function',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ type: 'uint256' }],
+  },
 ] as const;

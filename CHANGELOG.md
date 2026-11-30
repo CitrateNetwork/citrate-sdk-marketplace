@@ -4,6 +4,18 @@ All notable changes to `@citratelabs/marketplace-sdk` are documented here. This 
 [Semantic Versioning](https://semver.org/); while it is 0.x, a minor release may carry breaking
 changes.
 
+## [Unreleased]
+
+### Changed
+
+- `MarketplaceClient.estimateCost` fails closed on a stale or unset oracle price (X21, oracle v2
+  ADR fed#745 consumer C9). Before the price is read it checks that both v1 price tracks
+  (`lastComputeUpdateBlock()`, `lastSaltUpdateBlock()`) were set by a committee round and that
+  each track's block is at most `oracleStalenessSeconds` old (default
+  `DEFAULT_ORACLE_STALENESS_SECONDS` = 900, a time bound, not a block count). Otherwise it throws
+  `MarketplaceError` with code `price_unavailable` and reads no price. A 0 or non-integer
+  `oracleStalenessSeconds` is refused at construction.
+
 ## [0.2.1] - 2026-11-09 — trusted publishing; 0.2.0 never reached npm
 
 No API or address change from 0.2.0. 0.2.0 was tagged on 2026-10-30, but its publish run failed
