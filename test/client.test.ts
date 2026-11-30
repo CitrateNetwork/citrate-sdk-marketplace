@@ -22,7 +22,13 @@ function mockClient(reads: Record<string, unknown> | ((c: ReadCall) => unknown))
     return reads[params.functionName];
   });
   // Block 0 of the network the vendored book is for (the client checks it first).
-  const getBlock = vi.fn(async () => ({ hash: EXPECTED_GENESIS_HASH, number: 0n }));
+  // X21: any other block is the one that last updated an oracle price track,
+  // mined now, so estimateCost's freshness check passes.
+  const getBlock = vi.fn(async ({ blockNumber }: { blockNumber: bigint }) =>
+    blockNumber === 0n
+      ? { hash: EXPECTED_GENESIS_HASH, number: 0n }
+      : { hash: EXPECTED_GENESIS_HASH, number: blockNumber, timestamp: BigInt(Math.floor(Date.now() / 1000)) },
+  );
   return {
     publicClient: { readContract, getBlock } as unknown as PublicClient,
     calls,
@@ -102,7 +108,7 @@ describe('listProviders', () => {
 
 describe('estimateCost', () => {
   test('forwards args to ComputePricingOracle.estimateJobCost', async () => {
-    const m = mockClient({ estimateJobCost: 42n });
+    const m = mockClient({ estimateJobCost: 42n, lastComputeUpdateBlock: 9n, lastSaltUpdateBlock: 9n });
     const c = new MarketplaceClient({ publicClient: m.publicClient });
     const cost = await c.estimateCost({
       modelHash: MODEL_HASH,
@@ -111,9 +117,15 @@ describe('estimateCost', () => {
       tier: 1,
     });
     expect(cost).toBe(42n);
-    expect(m.calls[0].address).toBe(TESTNET_ADDRESSES.pricingOracle);
-    expect(m.calls[0].functionName).toBe('estimateJobCost');
-    expect(m.calls[0].args).toEqual([MODEL_HASH, 100n, 200n, 1]);
+    // X21: the two per-track freshness reads come first; the price is last.
+    expect(m.calls.map((c) => c.functionName)).toEqual([
+      'lastComputeUpdateBlock',
+      'lastSaltUpdateBlock',
+      'estimateJobCost',
+    ]);
+    const price = m.calls[2];
+    expect(price.address).toBe(TESTNET_ADDRESSES.pricingOracle);
+    expect(price.args).toEqual([MODEL_HASH, 100n, 200n, 1]);
   });
 });
 

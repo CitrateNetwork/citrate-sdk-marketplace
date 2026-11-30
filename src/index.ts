@@ -43,6 +43,7 @@ export {
 } from './contracts.js';
 
 export {
+  DEFAULT_ORACLE_STALENESS_SECONDS,
   MarketplaceClient,
   type MarketplaceClientOptions,
 } from './client.js';

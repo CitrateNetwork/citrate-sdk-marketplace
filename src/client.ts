@@ -63,7 +63,15 @@ export interface MarketplaceClientOptions {
   /// when `addresses` is not given, and to no check when it is. `null` skips
   /// the check (a local dev chain).
   expectedGenesisHash?: string | null;
+  /// X21: largest age in seconds of an oracle price `estimateCost` returns
+  /// (a time bound, not a block count). Default
+  /// `DEFAULT_ORACLE_STALENESS_SECONDS` (900). Must be a positive integer.
+  oracleStalenessSeconds?: number;
 }
+
+/// X21 / oracle v2 ADR (fed#745) section 5: the staleness bound every oracle
+/// consumer uses, in seconds (owner, 2026-11-30).
+export const DEFAULT_ORACLE_STALENESS_SECONDS = 900;
 
 const GENESIS_RE = /^0x[0-9a-f]{64}$/;
 
@@ -71,10 +79,19 @@ export class MarketplaceClient {
   readonly publicClient: PublicClient;
   readonly addresses: MarketplaceAddresses;
   private readonly expectedGenesis: string | null;
+  private readonly oracleStalenessSeconds: bigint;
   private networkCheck: Promise<void> | null = null;
 
   constructor(opts: MarketplaceClientOptions) {
     this.publicClient = opts.publicClient;
+    const bound = opts.oracleStalenessSeconds ?? DEFAULT_ORACLE_STALENESS_SECONDS;
+    if (!Number.isSafeInteger(bound) || bound <= 0) {
+      throw new MarketplaceError(
+        `oracleStalenessSeconds must be a positive integer number of seconds, got ${String(bound)}`,
+        'invalid_argument',
+      );
+    }
+    this.oracleStalenessSeconds = BigInt(bound);
     this.addresses = opts.addresses ?? defaultAddresses();
     const given = opts.expectedGenesisHash;
     if (given === null) {
@@ -206,6 +223,12 @@ export class MarketplaceClient {
   /**
    * Price a job in grains (wei) via the pricing oracle. Mirrors
    * `gateway::TokenBasedPricing` semantics.
+   *
+   * X21: fails closed with MarketplaceError `price_unavailable` when either
+   * price track `estimateJobCost` reads (compute and SALT) was never set by
+   * a committee round or was last updated more than `oracleStalenessSeconds`
+   * ago; the price is not read then. Show "price unavailable", never a
+   * cached price.
    */
   async estimateCost(args: {
     modelHash: Hex;
@@ -214,6 +237,7 @@ export class MarketplaceClient {
     tier: VerificationTierValue;
   }): Promise<bigint> {
     await this.verifyNetwork();
+    await this.requireFreshPrice();
     try {
       return (await this.publicClient.readContract({
         address: this.addresses.pricingOracle,
@@ -227,6 +251,62 @@ export class MarketplaceClient {
         'chain_unavailable',
         cause,
       );
+    }
+  }
+
+  /**
+   * X21: refuse unless both v1 price tracks were finalised by a committee
+   * round, each at most `oracleStalenessSeconds` ago on this machine's clock.
+   * Per track (the shared `lastUpdateBlock` lets one track refresh the
+   * other) and in seconds (v1 `isPriceStale()` counts blocks).
+   *
+   * Data source: `ComputePricingOracle.lastComputeUpdateBlock()` /
+   * `lastSaltUpdateBlock()` via eth_call, then `eth_getBlockByNumber` for
+   * each block's timestamp.
+   */
+  private async requireFreshPrice(): Promise<void> {
+    const unavailable = (why: string, cause?: unknown) =>
+      new MarketplaceError(`oracle price unavailable: ${why}`, 'price_unavailable', cause);
+    const tracks: Array<[string, 'lastComputeUpdateBlock' | 'lastSaltUpdateBlock']> = [
+      ['compute', 'lastComputeUpdateBlock'],
+      ['SALT', 'lastSaltUpdateBlock'],
+    ];
+    const blocks: bigint[] = [];
+    for (const [track, functionName] of tracks) {
+      let block: bigint;
+      try {
+        block = (await this.publicClient.readContract({
+          address: this.addresses.pricingOracle,
+          abi: computePricingOracleAbi,
+          functionName,
+        })) as bigint;
+      } catch (cause) {
+        throw unavailable(`cannot read ${functionName}()`, cause);
+      }
+      if (typeof block !== 'bigint' || block === 0n) {
+        throw unavailable(`the ${track} price was never set by a committee round`);
+      }
+      if (!blocks.includes(block)) blocks.push(block);
+    }
+    const now = BigInt(Math.floor(Date.now() / 1000));
+    const bound = this.oracleStalenessSeconds;
+    for (const blockNumber of blocks) {
+      let updatedAt: unknown;
+      try {
+        updatedAt = (await this.publicClient.getBlock({ blockNumber }))?.timestamp;
+      } catch (cause) {
+        throw unavailable(`cannot read block ${blockNumber}`, cause);
+      }
+      if (typeof updatedAt !== 'bigint') {
+        throw unavailable(`block ${blockNumber} has no timestamp`);
+      }
+      if (updatedAt > now + bound) {
+        throw unavailable(`update time ${updatedAt} is more than ${bound}s ahead of this clock`);
+      }
+      const age = now > updatedAt ? now - updatedAt : 0n;
+      if (age > bound) {
+        throw unavailable(`last update ${age}s ago exceeds the ${bound}s bound`);
+      }
     }
   }
 

@@ -54,8 +54,11 @@ describe('vendored book is the r1007 book', () => {
 });
 
 function chain(genesis: string | null | 'throw') {
-  const getBlock = vi.fn(async () => {
+  const getBlock = vi.fn(async ({ blockNumber }: { blockNumber: bigint }) => {
     if (genesis === 'throw') throw new Error('RPC down');
+    // X21: estimateCost reads the block that last updated each oracle price
+    // track (block 7 here, since every read returns 7n), mined now.
+    if (blockNumber !== 0n) return { hash: genesis, number: blockNumber, timestamp: BigInt(Math.floor(Date.now() / 1000)) };
     return genesis === null ? null : { hash: genesis, number: 0n };
   });
   const readContract = vi.fn(async () => 7n);
@@ -95,7 +98,8 @@ describe('MarketplaceClient refuses an RPC on another genesis', () => {
     const c = new MarketplaceClient({ publicClient: m.publicClient });
     await expect(estimate(c)).resolves.toBe(7n);
     await expect(estimate(c)).resolves.toBe(7n);
-    expect(m.getBlock).toHaveBeenCalledTimes(1);
+    // Block 0 once; the other getBlock calls are X21's per-call freshness reads.
+    expect(m.getBlock.mock.calls.filter(([a]) => a.blockNumber === 0n)).toHaveLength(1);
   });
 
   test.each([[null], ['throw']] as const)('fails closed when block 0 is %s', async (g) => {
@@ -116,7 +120,8 @@ describe('MarketplaceClient refuses an RPC on another genesis', () => {
     const own = { ...TESTNET_ADDRESSES };
     const m1 = chain(R1006);
     await expect(estimate(new MarketplaceClient({ publicClient: m1.publicClient, addresses: own }))).resolves.toBe(7n);
-    expect(m1.getBlock).not.toHaveBeenCalled();
+    // No block-0 (genesis) read; X21's freshness read of block 7 is not a genesis check.
+    expect(m1.getBlock.mock.calls.filter(([a]) => a.blockNumber === 0n)).toHaveLength(0);
     const m2 = chain(R1006);
     await expect(
       estimate(new MarketplaceClient({ publicClient: m2.publicClient, addresses: own, expectedGenesisHash: R1007 })),
