@@ -12,6 +12,17 @@ import { MarketplaceClient } from '../src/client.js';
 import { EXPECTED_GENESIS_HASH, TESTNET_ADDRESSES } from '../src/contracts.js';
 import { MarketplaceError } from '../src/types.js';
 
+// TOK1B has no pricing oracle, compute marketplace, credit gateway or training pool, so a client
+// built from the book alone refuses those calls (test/tok1b-network.test.ts). The mechanics here
+// are pinned with caller-supplied addresses for the four absent contracts.
+const FULL = {
+  ...TESTNET_ADDRESSES,
+  pricingOracle: ('0x' + 'c1'.repeat(20)) as Address,
+  computeMarketplace: ('0x' + 'c2'.repeat(20)) as Address,
+  bulkComputeGateway: ('0x' + 'c3'.repeat(20)) as Address,
+  computePoolTraining: ('0x' + 'c4'.repeat(20)) as Address,
+};
+
 type ReadCall = { address: Address; functionName: string; args?: readonly unknown[] };
 
 function mockClient(reads: Record<string, unknown> | ((c: ReadCall) => unknown)) {
@@ -41,13 +52,13 @@ const MODEL_HASH: Hex = ('0x' + 'ab'.repeat(32)) as Hex;
 describe('resolveModelHash', () => {
   test('accepts a pinned 64-hex hash', () => {
     const m = mockClient({});
-    const c = new MarketplaceClient({ publicClient: m.publicClient });
+    const c = new MarketplaceClient({ publicClient: m.publicClient, addresses: FULL, expectedGenesisHash: EXPECTED_GENESIS_HASH });
     expect(c.resolveModelHash(MODEL_HASH)).toBe(MODEL_HASH.toLowerCase());
   });
 
   test('rejects bare names', () => {
     const m = mockClient({});
-    const c = new MarketplaceClient({ publicClient: m.publicClient });
+    const c = new MarketplaceClient({ publicClient: m.publicClient, addresses: FULL, expectedGenesisHash: EXPECTED_GENESIS_HASH });
     expect(() => c.resolveModelHash('llama-3.1-8b')).toThrow(MarketplaceError);
   });
 });
@@ -65,7 +76,7 @@ describe('listProviders', () => {
       }
       return null;
     });
-    const c = new MarketplaceClient({ publicClient: m.publicClient });
+    const c = new MarketplaceClient({ publicClient: m.publicClient, addresses: FULL, expectedGenesisHash: EXPECTED_GENESIS_HASH });
     const providers = await c.listProviders(MODEL_HASH);
     expect(providers).toHaveLength(1);
     expect(providers[0].address).toBe(a1);
@@ -83,7 +94,7 @@ describe('listProviders', () => {
       }
       return null;
     });
-    const c = new MarketplaceClient({ publicClient: m.publicClient });
+    const c = new MarketplaceClient({ publicClient: m.publicClient, addresses: FULL, expectedGenesisHash: EXPECTED_GENESIS_HASH });
     await expect(c.listProviders(MODEL_HASH)).rejects.toThrow(/chain_unavailable|RPC down/);
   });
 
@@ -99,7 +110,7 @@ describe('listProviders', () => {
       }
       return null;
     });
-    const c = new MarketplaceClient({ publicClient: m.publicClient });
+    const c = new MarketplaceClient({ publicClient: m.publicClient, addresses: FULL, expectedGenesisHash: EXPECTED_GENESIS_HASH });
     const providers = await c.listProviders(MODEL_HASH);
     expect(providers).toHaveLength(1);
     expect(providers[0].address).toBe(a2);
@@ -109,7 +120,7 @@ describe('listProviders', () => {
 describe('estimateCost', () => {
   test('forwards args to ComputePricingOracle.estimateJobCost', async () => {
     const m = mockClient({ estimateJobCost: 42n, lastComputeUpdateBlock: 9n, lastSaltUpdateBlock: 9n });
-    const c = new MarketplaceClient({ publicClient: m.publicClient });
+    const c = new MarketplaceClient({ publicClient: m.publicClient, addresses: FULL, expectedGenesisHash: EXPECTED_GENESIS_HASH });
     const cost = await c.estimateCost({
       modelHash: MODEL_HASH,
       inputTokens: 100n,
@@ -124,7 +135,7 @@ describe('estimateCost', () => {
       'estimateJobCost',
     ]);
     const price = m.calls[2];
-    expect(price.address).toBe(TESTNET_ADDRESSES.pricingOracle);
+    expect(price.address).toBe(FULL.pricingOracle);
     expect(price.args).toEqual([MODEL_HASH, 100n, 200n, 1]);
   });
 });
@@ -195,7 +206,7 @@ describe('getProviderProfile', () => {
         maxConcurrentJobs: 0n,
       },
     });
-    const c = new MarketplaceClient({ publicClient: m.publicClient });
+    const c = new MarketplaceClient({ publicClient: m.publicClient, addresses: FULL, expectedGenesisHash: EXPECTED_GENESIS_HASH });
     expect(await c.getProviderProfile(a)).toBeNull();
   });
 
@@ -212,7 +223,7 @@ describe('getProviderProfile', () => {
         maxConcurrentJobs: 10n,
       },
     });
-    const c = new MarketplaceClient({ publicClient: m.publicClient });
+    const c = new MarketplaceClient({ publicClient: m.publicClient, addresses: FULL, expectedGenesisHash: EXPECTED_GENESIS_HASH });
     const profile = await c.getProviderProfile(a);
     expect(profile).not.toBeNull();
     expect(profile!.stake).toBe(1000n);
@@ -221,7 +232,7 @@ describe('getProviderProfile', () => {
 
   test('rejects malformed addresses', async () => {
     const m = mockClient({});
-    const c = new MarketplaceClient({ publicClient: m.publicClient });
+    const c = new MarketplaceClient({ publicClient: m.publicClient, addresses: FULL, expectedGenesisHash: EXPECTED_GENESIS_HASH });
     await expect(c.getProviderProfile('not-an-address' as Address)).rejects.toThrow(MarketplaceError);
   });
 });

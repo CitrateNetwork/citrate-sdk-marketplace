@@ -58,6 +58,7 @@ jobs:
           sparse-checkout: |
             contracts/addresses/
             core/consensus/src/hardening.rs
+            core/consensus/src/tok1b_cut.rs
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 20

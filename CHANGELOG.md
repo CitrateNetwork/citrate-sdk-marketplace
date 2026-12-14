@@ -8,6 +8,22 @@ changes.
 
 ### Changed
 
+- Breaking (0.x): the vendored address book and the genesis check move to the TOK1B network (live
+  since 2026-12-11, chain id still 40204). `EXPECTED_GENESIS_HASH` is
+  `0xe369690404ecbcaeeeca7e9706ee0398e25c8d35e49c9752ff3fa94fdcdff82e`.
+- `npm run sync-addresses` reads the `bookKind: "tok1b"` root book: no `aaStack` section, genesis
+  confirmed by `GENESIS` and `CHAIN_ID` in citrate-chain `core/consensus/src/tok1b_cut.rs`.
+  `network.json` gains `bookKind`. A placeholder tok1b book, an unknown `bookKind` and a tok1b
+  book with an `aaStack` section are refused. A book of the earlier shape still syncs by the
+  `R<n>_GENESIS` rule. The CI drift gate checks out `tok1b_cut.rs` as well.
+- `MarketplaceAddresses` entries are `Address | null`. The TOK1B book has `ModelRegistry` and
+  `InferenceRouter`; `pricingOracle`, `computeMarketplace`, `bulkComputeGateway` and
+  `computePoolTraining` are `null` in `TESTNET_ADDRESSES` (see `ABSENT_ON_THIS_NETWORK`).
+- New `NotOnThisNetworkError` (extends `MarketplaceError`, code `not_on_this_network`). With the
+  default book, `estimateCost`, `getProviderProfile`, `getCreditBalance`, `fetchCreditsLogs` and
+  `minPurchaseUsd` throw it before any RPC call. `getCreditBalance`, `fetchCreditsLogs` and
+  `minPurchaseUsd` keep their documented answer for an explicit zero address; a missing contract
+  is an error, not `0n`, `[]` or the default minimum.
 - `MarketplaceClient.estimateCost` fails closed on a stale or unset oracle price (X21, oracle v2
   ADR fed#745 consumer C9). Before the price is read it checks that both v1 price tracks
   (`lastComputeUpdateBlock()`, `lastSaltUpdateBlock()`) were set by a committee round and that

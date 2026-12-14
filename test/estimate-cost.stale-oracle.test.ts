@@ -5,11 +5,23 @@
 // the compute price and the SALT price, so both tracks must be fresh.
 
 import { describe, expect, test, vi } from 'vitest';
-import type { Hex, PublicClient } from 'viem';
+import type { Address, Hex, PublicClient } from 'viem';
 
 import { MarketplaceClient } from '../src/client.js';
-import { EXPECTED_GENESIS_HASH } from '../src/contracts.js';
+import { EXPECTED_GENESIS_HASH, TESTNET_ADDRESSES } from '../src/contracts.js';
 import { MarketplaceError } from '../src/types.js';
+
+// TOK1B has no pricing oracle, compute marketplace, credit gateway or training pool, so a client
+// built from the book alone refuses those calls (test/tok1b-network.test.ts). The mechanics here
+// are pinned with caller-supplied addresses for the four absent contracts.
+const FULL = {
+  ...TESTNET_ADDRESSES,
+  pricingOracle: ('0x' + 'c1'.repeat(20)) as Address,
+  computeMarketplace: ('0x' + 'c2'.repeat(20)) as Address,
+  bulkComputeGateway: ('0x' + 'c3'.repeat(20)) as Address,
+  computePoolTraining: ('0x' + 'c4'.repeat(20)) as Address,
+};
+const BOOK = { addresses: FULL, expectedGenesisHash: EXPECTED_GENESIS_HASH };
 
 const MODEL_HASH: Hex = ('0x' + 'ab'.repeat(32)) as Hex;
 const COMPUTE_BLOCK = 1_000n;
@@ -61,7 +73,7 @@ const estimate = (c: MarketplaceClient) =>
 
 async function expectRefused(o: Oracle, opts: { oracleStalenessSeconds?: number } = {}) {
   const m = chain(o);
-  const c = new MarketplaceClient({ publicClient: m.publicClient, ...opts });
+  const c = new MarketplaceClient({ publicClient: m.publicClient, ...BOOK, ...opts });
   const err = await estimate(c).catch((e: unknown) => e);
   expect(err).toBeInstanceOf(MarketplaceError);
   expect((err as MarketplaceError).code).toBe('price_unavailable');
@@ -71,7 +83,7 @@ async function expectRefused(o: Oracle, opts: { oracleStalenessSeconds?: number 
 describe('estimateCost fails closed on a stale or unset oracle', () => {
   test('fresh tracks are quoted', async () => {
     const m = chain({ computeAge: 60n, saltAge: 30n });
-    const c = new MarketplaceClient({ publicClient: m.publicClient });
+    const c = new MarketplaceClient({ publicClient: m.publicClient, ...BOOK });
     await expect(estimate(c)).resolves.toBe(42n);
     expect(m.priceReads()).toBe(1);
   });
@@ -97,7 +109,7 @@ describe('estimateCost fails closed on a stale or unset oracle', () => {
   test('default bound is 900 s; a configured bound is used', async () => {
     await expectRefused({ computeAge: 1_000n });
     const m = chain({ computeAge: 1_000n });
-    const c = new MarketplaceClient({ publicClient: m.publicClient, oracleStalenessSeconds: 1_200 });
+    const c = new MarketplaceClient({ publicClient: m.publicClient, ...BOOK, oracleStalenessSeconds: 1_200 });
     await expect(estimate(c)).resolves.toBe(42n);
     await expectRefused({ computeAge: 200n }, { oracleStalenessSeconds: 120 });
   });
@@ -106,7 +118,7 @@ describe('estimateCost fails closed on a stale or unset oracle', () => {
     const m = chain({});
     for (const bad of [0, -1, 1.5, Number.NaN]) {
       expect(
-        () => new MarketplaceClient({ publicClient: m.publicClient, oracleStalenessSeconds: bad }),
+        () => new MarketplaceClient({ publicClient: m.publicClient, ...BOOK, oracleStalenessSeconds: bad }),
       ).toThrow(/oracleStalenessSeconds/);
     }
   });

@@ -1,6 +1,7 @@
 {
   "chainId": 40204,
-  "genesisHash": "0xcf68634502b4fca1e977ac8dd35aa006bb40c04208d5cd55f1c2b508bba96631",
+  "genesisHash": "0xe369690404ecbcaeeeca7e9706ee0398e25c8d35e49c9752ff3fa94fdcdff82e",
+  "bookKind": "tok1b",
   "book": "citrate-chain/contracts/addresses/40204.json",
-  "genesisSource": "citrate-chain/core/consensus/src/hardening.rs R1007_GENESIS"
+  "genesisSource": "citrate-chain/core/consensus/src/tok1b_cut.rs GENESIS"
 }
