@@ -19,6 +19,8 @@ Typed contract ABIs · calldata builders · an [x402](https://docs.citrate.ai) p
 
 ---
 
+> **Network status (TOK1B, chain 40204, since 2026-12-11).** Of the contracts this SDK uses, the live network's address book has `ModelRegistry` and `InferenceRouter`. Pricing, job posting, compute credits and training need `ComputePricingOracle`, `ComputeMarketplace`, `BulkComputeGateway` and `ComputePoolTraining`, which are not on this network. With the default address book the SDK lists providers; `estimateCost`, `getProviderProfile`, `getCreditBalance`, `fetchCreditsLogs` and `minPurchaseUsd` throw `NotOnThisNetworkError` before any RPC call. The rest of this README describes the full API, which works against a network that has those contracts when you pass its `addresses`.
+
 `@citratelabs/marketplace-sdk` lets any TypeScript or JavaScript application **discover compute providers, price and post jobs, purchase compute credits, and settle payments** on the [Citrate Network](https://citrate.ai) — a GhostDAG L1 (chain ID **40204**) whose money path is a decentralized marketplace for **AI inference and federated GPU training**. It ships hand-curated ABIs, calldata builders for the marketplace contracts, an x402 (HTTP-402) payment client matching the Rust gateway, and `MarketplaceClient`, a viem-based read client that defaults to the live testnet address book. Its only runtime dependency is `viem`.
 
 ## Quick facts
@@ -26,7 +28,7 @@ Typed contract ABIs · calldata builders · an [x402](https://docs.citrate.ai) p
 | | |
 |---|---|
 | **Package** | `@citratelabs/marketplace-sdk` (public npm) |
-| **What it does** | Client SDK for the Citrate compute marketplace: browse providers, estimate/post jobs, buy compute credits, sign x402 payments |
+| **What it does** | Client SDK for the Citrate compute marketplace: browse providers, estimate/post jobs, buy compute credits, sign x402 payments. On the live network only provider listing has contracts to read; see the network status note above |
 | **Chain** | Citrate Network — EVM-compatible, GhostDAG, chain ID **40204**, RPC `https://rpc.citrate.ai` |
 | **Language / target** | TypeScript, ESM, Node.js ≥ 20 and modern browsers |
 | **Runtime dependency** | [`viem`](https://viem.sh) `^2.56` (peer to your app's client) |
