@@ -35,10 +35,13 @@ export {
 } from './credits.js';
 
 export {
+  ABSENT_ON_THIS_NETWORK,
+  BOOK_NAMES,
   CITRATE_TESTNET_CHAIN_ID,
   EXPECTED_GENESIS_HASH,
   TESTNET_ADDRESSES,
   defaultAddresses,
+  type MarketplaceAddressKey,
   type MarketplaceAddresses,
 } from './contracts.js';
 
@@ -55,6 +58,7 @@ export {
 
 export {
   MarketplaceError,
+  NotOnThisNetworkError,
   PaymentMethod,
   VerificationTier,
   type PaymentMethodValue,

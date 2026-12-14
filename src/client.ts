@@ -43,11 +43,14 @@ import { erc20Abi } from './abi/erc20.js';
 import { inferenceRouterAbi } from './abi/inference-router.js';
 import {
   EXPECTED_GENESIS_HASH,
+  BOOK_NAMES,
   defaultAddresses,
+  type MarketplaceAddressKey,
   type MarketplaceAddresses,
 } from './contracts.js';
 import {
   MarketplaceError,
+  NotOnThisNetworkError,
   type ProviderInfo,
   type ProviderProfile,
   type VerificationTierValue,
@@ -59,7 +62,7 @@ export interface MarketplaceClientOptions {
   /// Override deployed addresses; falls back to testnet defaults.
   addresses?: MarketplaceAddresses;
   /// Block-0 hash the chain must report before the client reads a contract.
-  /// Defaults to the vendored book's genesis (`EXPECTED_GENESIS_HASH`, r1007 today)
+  /// Defaults to the vendored book's genesis (`EXPECTED_GENESIS_HASH`, TOK1B today)
   /// when `addresses` is not given, and to no check when it is. `null` skips
   /// the check (a local dev chain).
   expectedGenesisHash?: string | null;
@@ -108,6 +111,20 @@ export class MarketplaceClient {
       }
       this.expectedGenesis = v;
     }
+  }
+
+  /**
+   * The address for `key`, or throw `NotOnThisNetworkError` when the address
+   * map has none (the contract is not on this network). Called before the
+   * genesis check, so a refusal makes no RPC call. Data source: the vendored
+   * book, or the caller's `addresses`.
+   */
+  private need(key: MarketplaceAddressKey): Address {
+    const addr = this.addresses[key];
+    if (addr === null || addr === undefined) {
+      throw new NotOnThisNetworkError(BOOK_NAMES[key], this.expectedGenesis ?? EXPECTED_GENESIS_HASH);
+    }
+    return addr;
   }
 
   /**
@@ -181,11 +198,12 @@ export class MarketplaceClient {
    * Rust gateway's `ChainQueries::list_providers`.
    */
   async listProviders(modelHash: Hex): Promise<ProviderInfo[]> {
+    const inferenceRouter = this.need('inferenceRouter');
     await this.verifyNetwork();
     let addrs: readonly Address[];
     try {
       addrs = (await this.publicClient.readContract({
-        address: this.addresses.inferenceRouter,
+        address: inferenceRouter,
         abi: inferenceRouterAbi,
         functionName: 'getProviders',
         args: [modelHash],
@@ -202,7 +220,7 @@ export class MarketplaceClient {
     for (const addr of addrs) {
       try {
         const tuple = (await this.publicClient.readContract({
-          address: this.addresses.inferenceRouter,
+          address: inferenceRouter,
           abi: inferenceRouterAbi,
           functionName: 'getProviderInfo',
           args: [addr],
@@ -236,11 +254,12 @@ export class MarketplaceClient {
     outputTokens: bigint;
     tier: VerificationTierValue;
   }): Promise<bigint> {
+    const pricingOracle = this.need('pricingOracle');
     await this.verifyNetwork();
-    await this.requireFreshPrice();
+    await this.requireFreshPrice(pricingOracle);
     try {
       return (await this.publicClient.readContract({
-        address: this.addresses.pricingOracle,
+        address: pricingOracle,
         abi: computePricingOracleAbi,
         functionName: 'estimateJobCost',
         args: [args.modelHash, args.inputTokens, args.outputTokens, args.tier],
@@ -264,7 +283,7 @@ export class MarketplaceClient {
    * `lastSaltUpdateBlock()` via eth_call, then `eth_getBlockByNumber` for
    * each block's timestamp.
    */
-  private async requireFreshPrice(): Promise<void> {
+  private async requireFreshPrice(pricingOracle: Address): Promise<void> {
     const unavailable = (why: string, cause?: unknown) =>
       new MarketplaceError(`oracle price unavailable: ${why}`, 'price_unavailable', cause);
     const tracks: Array<[string, 'lastComputeUpdateBlock' | 'lastSaltUpdateBlock']> = [
@@ -276,7 +295,7 @@ export class MarketplaceClient {
       let block: bigint;
       try {
         block = (await this.publicClient.readContract({
-          address: this.addresses.pricingOracle,
+          address: pricingOracle,
           abi: computePricingOracleAbi,
           functionName,
         })) as bigint;
@@ -316,10 +335,13 @@ export class MarketplaceClient {
    *
    * Returns `0n` when `bulkComputeGateway` is the zero address — the
    * webapp uses this to render an "address not configured" hint
-   * without throwing.
+   * without throwing. Throws `NotOnThisNetworkError` when the address map
+   * has no gateway at all (the contract is not on this network), so a
+   * missing contract is never shown as a zero balance.
    */
   async getCreditBalance(institution: Address): Promise<bigint> {
-    if (this.addresses.bulkComputeGateway === '0x0000000000000000000000000000000000000000') {
+    const bulkComputeGateway = this.need('bulkComputeGateway');
+    if (bulkComputeGateway === '0x0000000000000000000000000000000000000000') {
       return 0n;
     }
     if (!isAddress(institution)) {
@@ -331,7 +353,7 @@ export class MarketplaceClient {
     await this.verifyNetwork();
     try {
       return (await this.publicClient.readContract({
-        address: this.addresses.bulkComputeGateway,
+        address: bulkComputeGateway,
         abi: bulkComputeGatewayAbi,
         functionName: 'getCreditBalance',
         args: [institution],
@@ -361,11 +383,11 @@ export class MarketplaceClient {
     fromBlock: bigint | 'earliest',
     toBlock: bigint | 'latest',
   ): Promise<Log[]> {
-    if (this.addresses.bulkComputeGateway === '0x0000000000000000000000000000000000000000') {
+    const gateway = this.need('bulkComputeGateway');
+    if (gateway === '0x0000000000000000000000000000000000000000') {
       return [];
     }
     await this.verifyNetwork();
-    const gateway = this.addresses.bulkComputeGateway;
     // Two separate getLogs calls because the event signatures differ
     // — viem doesn't batch filters for distinct event ABIs. We merge
     // client-side. Errors on either fan out through a Promise.all
@@ -437,13 +459,14 @@ export class MarketplaceClient {
    * the address is zero or the read fails.
    */
   async minPurchaseUsd(): Promise<bigint> {
-    if (this.addresses.bulkComputeGateway === '0x0000000000000000000000000000000000000000') {
+    const bulkComputeGateway = this.need('bulkComputeGateway');
+    if (bulkComputeGateway === '0x0000000000000000000000000000000000000000') {
       return 10_000_000n;
     }
     await this.verifyNetwork();
     try {
       return (await this.publicClient.readContract({
-        address: this.addresses.bulkComputeGateway,
+        address: bulkComputeGateway,
         abi: bulkComputeGatewayAbi,
         functionName: 'MIN_PURCHASE_USD',
       })) as bigint;
@@ -463,10 +486,11 @@ export class MarketplaceClient {
         'invalid_address',
       );
     }
+    const computeMarketplace = this.need('computeMarketplace');
     await this.verifyNetwork();
     try {
       const tuple = (await this.publicClient.readContract({
-        address: this.addresses.computeMarketplace,
+        address: computeMarketplace,
         abi: computeMarketplaceAbi,
         functionName: 'getProvider',
         args: [address],

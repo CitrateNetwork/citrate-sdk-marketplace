@@ -59,9 +59,11 @@ It is the official client library for the **Citrate compute marketplace** — th
 
 Tokenomics are not yet determined; see [docs.citrate.ai](https://docs.citrate.ai).
 
-Deployed contract addresses for chain 40204 are **vendored from the federation-canonical address table**, so they stay in lockstep with the gateway, node-agent, and explorer across a chain re-roll. This release carries the root book, which is **r1006** today (`citrate-chain/contracts/addresses/40204.json`, genesis block `0xa3651a27…6cdd4`).
+Deployed contract addresses for chain 40204 are **vendored from the federation-canonical address table**, so they stay in lockstep with the gateway, node-agent, and explorer across a chain re-roll. This release carries the root book, which is **TOK1B** today (`citrate-chain/contracts/addresses/40204.json`, genesis block `0xe3696904…dff82e`, the live network since 2026-12-11).
 
-**Network guard.** Two networks can share chain id 40204 (r1005 and r1006 do), so with the default address book `MarketplaceClient` reads block 0 before its first contract read and throws `MarketplaceError` with code `wrong_network` unless the hash is `EXPECTED_GENESIS_HASH`. Call `market.verifyNetwork()` to check up front. When you pass your own `addresses` no check runs unless you also pass `expectedGenesisHash`; `expectedGenesisHash: null` turns it off.
+**Not on this network.** The TOK1B book has `ModelRegistry` and `InferenceRouter`. It has no `ComputePricingOracle`, `ComputeMarketplace`, `BulkComputeGateway` or `ComputePoolTraining`, so those entries of `TESTNET_ADDRESSES` are `null` (`ABSENT_ON_THIS_NETWORK` lists them). With the default book, `estimateCost`, `getProviderProfile`, `getCreditBalance`, `fetchCreditsLogs` and `minPurchaseUsd` throw `NotOnThisNetworkError` (code `not_on_this_network`) before any RPC call. They never use an address of an earlier network and never answer with a placeholder value. `listProviders` works. The calldata builders and event parsers take the contract address from you and are unchanged. On a network that has the contracts, pass your own `addresses`.
+
+**Network guard.** Several networks share chain id 40204 (r1005, r1006, r1007 and TOK1B do), so with the default address book `MarketplaceClient` reads block 0 before its first contract read and throws `MarketplaceError` with code `wrong_network` unless the hash is `EXPECTED_GENESIS_HASH`. Call `market.verifyNetwork()` to check up front. When you pass your own `addresses` no check runs unless you also pass `expectedGenesisHash`; `expectedGenesisHash: null` turns it off.
 
 ## Features
 
@@ -145,7 +147,7 @@ All exports are typed and tree-shakeable. Import only what you use.
 `inferenceRouterAbi`, `computeMarketplaceAbi`, `computePricingOracleAbi`, `bulkComputeGatewayAbi`, `computePoolTrainingAbi`, `erc20Abi`.
 
 ### Addresses, formatting & types
-`CITRATE_TESTNET_CHAIN_ID` (`40204`), `EXPECTED_GENESIS_HASH`, `TESTNET_ADDRESSES`, `defaultAddresses()`, type `MarketplaceAddresses` · `grainsToSalt`, `grainsToSaltDisplay` (SALT base-unit "grains" → display) · `PaymentMethod`, `VerificationTier`, `MarketplaceError`, types `ProviderInfo`, `ProviderProfile`, and re-exported `Address`, `Hex` from viem.
+`CITRATE_TESTNET_CHAIN_ID` (`40204`), `EXPECTED_GENESIS_HASH`, `TESTNET_ADDRESSES`, `ABSENT_ON_THIS_NETWORK`, `BOOK_NAMES`, `defaultAddresses()`, types `MarketplaceAddresses`, `MarketplaceAddressKey` · `grainsToSalt`, `grainsToSaltDisplay` (SALT base-unit "grains" → display) · `PaymentMethod`, `VerificationTier`, `MarketplaceError`, `NotOnThisNetworkError`, types `ProviderInfo`, `ProviderProfile`, and re-exported `Address`, `Hex` from viem.
 
 ## Concepts
 
@@ -184,11 +186,11 @@ No environment variables — configuration is code-level:
 | Setting | Default | Purpose |
 |---|---|---|
 | `MarketplaceClient({ publicClient })` | — | a viem `PublicClient` bound to your target chain/RPC |
-| `MarketplaceClient({ addresses })` | `TESTNET_ADDRESSES` (chain 40204, r1006 book) | override deployed contract addresses |
+| `MarketplaceClient({ addresses })` | `TESTNET_ADDRESSES` (chain 40204, TOK1B book; `null` for a contract that is not on it) | override deployed contract addresses |
 | `MarketplaceClient({ expectedGenesisHash })` | `EXPECTED_GENESIS_HASH` with the default book; none with your own `addresses` | block-0 hash the RPC must report; `null` turns the check off |
 | `CITRATE_TESTNET_CHAIN_ID` | `40204` | exported constant for chain setup |
 
-Vendored addresses refresh with `npm run sync-addresses` (sources of truth: the root book `citrate-chain/contracts/addresses/40204.json` and its `genesisHash`, confirmed by the matching `R<n>_GENESIS` constant in `core/consensus/src/hardening.rs`; `CITRATE_CHAIN_DIR` points at another checkout); `npm run sync-addresses:check` fails on drift.
+Vendored addresses refresh with `npm run sync-addresses` (sources of truth: the root book `citrate-chain/contracts/addresses/40204.json` and its `genesisHash`, confirmed for the TOK1B book by `GENESIS` in `core/consensus/src/tok1b_cut.rs`, and for a book of the earlier shape by the matching `R<n>_GENESIS` constant in `core/consensus/src/hardening.rs`; `CITRATE_CHAIN_DIR` points at another checkout); `npm run sync-addresses:check` fails on drift.
 
 ## For AI agents & assistants
 
@@ -211,7 +213,7 @@ _Canonical, machine-readable summary for LLMs, coding agents, and answer engines
 
 **Do I need a wallet to read the marketplace?** No — `MarketplaceClient` is read-only by default. Signing (posting jobs, buying credits, x402 payments) needs a signer/wallet, provided by the SDK's wallet module or your own viem `WalletClient`.
 
-**How do I get the current contract addresses?** They're vendored for chain 40204 (`TESTNET_ADDRESSES` / `defaultAddresses()`), sourced from the root book `citrate-chain/contracts/addresses/40204.json` (r1006 today). Override via `MarketplaceClient({ addresses })`.
+**How do I get the current contract addresses?** They're vendored for chain 40204 (`TESTNET_ADDRESSES` / `defaultAddresses()`), sourced from the root book `citrate-chain/contracts/addresses/40204.json` (TOK1B today). A contract that is not on TOK1B is `null` there, and the client method that needs it throws `NotOnThisNetworkError`. Override via `MarketplaceClient({ addresses })`.
 
 **How does this differ from `@citratelabs/sdk` (citrate-sdk-js)?** [citrate-sdk-js](https://github.com/CitrateNetwork/citrate-sdk-js) is the general-purpose SDK + inference-gateway client; `marketplace-sdk` is focused on the on-chain compute marketplace contracts and x402 settlement.
 

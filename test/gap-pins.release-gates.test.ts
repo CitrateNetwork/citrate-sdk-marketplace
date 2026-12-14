@@ -71,13 +71,22 @@ describe('publish.yml pre-publish gates', () => {
 describe('shipped address book', () => {
   const ZERO = /^0x0{40}$/i;
 
-  test.each(Object.entries(TESTNET_ADDRESSES))('%s is a real 20-byte address, not the zero placeholder', (_k, v) => {
+  // A contract the book has (TOK1B: ModelRegistry, InferenceRouter) is a real address. A contract
+  // the book does not have is null, never the zero placeholder and never another network's address.
+  test.each(Object.entries(TESTNET_ADDRESSES))('%s is a real 20-byte address or null, not the zero placeholder', (_k, v) => {
+    if (v === null) return;
     expect(v).toMatch(/^0x[0-9a-fA-F]{40}$/);
     expect(v).not.toMatch(ZERO);
   });
 
-  test('defaultAddresses() returns the same non-zero book', () => {
-    for (const v of Object.values(defaultAddresses())) expect(v).not.toMatch(ZERO);
+  test('the book has the two contracts this SDK reads on the live network', () => {
+    expect(TESTNET_ADDRESSES.modelRegistry).toMatch(/^0x[0-9a-fA-F]{40}$/);
+    expect(TESTNET_ADDRESSES.inferenceRouter).toMatch(/^0x[0-9a-fA-F]{40}$/);
+  });
+
+  test('defaultAddresses() returns the same book, with no zero placeholder', () => {
+    expect(defaultAddresses()).toEqual(TESTNET_ADDRESSES);
+    for (const v of Object.values(defaultAddresses())) if (v !== null) expect(v).not.toMatch(ZERO);
   });
 });
 

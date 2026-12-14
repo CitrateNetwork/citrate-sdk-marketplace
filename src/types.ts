@@ -78,3 +78,20 @@ export class MarketplaceError extends Error {
     this.name = 'MarketplaceError';
   }
 }
+
+/// The vendored address book has no such contract: it is not on this network.
+/// Thrown before any RPC call by client methods whose contract exists only on
+/// an earlier network. `contract` is the book name (e.g. `ComputeMarketplace`).
+export class NotOnThisNetworkError extends MarketplaceError {
+  constructor(
+    public readonly contract: string,
+    public readonly genesisHash: string,
+  ) {
+    super(
+      `${contract} is not on this network (genesis ${genesisHash}): the address book has no such ` +
+        'contract, so this call is not available here. Pass `addresses` only for a network that has it.',
+      'not_on_this_network',
+    );
+    this.name = 'NotOnThisNetworkError';
+  }
+}

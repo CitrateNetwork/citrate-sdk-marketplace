@@ -13,6 +13,10 @@
  *   core/consensus/src/hardening.rs        the R<n>_GENESIS constants: exactly one must equal
  *                                          the book's genesisHash. No release is named here,
  *                                          so a new genesis turns --check red by itself.
+ *   core/consensus/src/tok1b_cut.rs        a `bookKind: "tok1b"` root book only: its GENESIS
+ *                                          byte array and CHAIN_ID must equal the book's
+ *                                          genesisHash and chainId (the TOK1B network has no
+ *                                          R<n>_GENESIS constant and no `aaStack` section).
  *
  * Run via `pnpm sync-addresses`. Diffs the result against the committed copy
  * and exits non-zero if anything mismatches when invoked with `--check` (CI
@@ -33,8 +37,10 @@ const CHAIN_DIR = process.env.CITRATE_CHAIN_DIR
 const CHAIN_ID = JSON.parse(readFileSync(resolve(REPO_ROOT, "src", "generated", "addresses.json"), "utf8")).chainId;
 const BOOK_RELPATH = `contracts/addresses/${CHAIN_ID}.json`;
 const GENESIS_RELPATH = "core/consensus/src/hardening.rs";
+const TOK1B_CUT_RELPATH = "core/consensus/src/tok1b_cut.rs";
 const CANONICAL = resolve(CHAIN_DIR, BOOK_RELPATH);
 const GENESIS_RS = resolve(CHAIN_DIR, GENESIS_RELPATH);
+const TOK1B_CUT_RS = resolve(CHAIN_DIR, TOK1B_CUT_RELPATH);
 const VENDORED = resolve(REPO_ROOT, "src", "generated", "addresses.json");
 const VENDORED_NETWORK = resolve(REPO_ROOT, "src", "generated", "network.json");
 
@@ -52,9 +58,24 @@ for (const p of [CANONICAL, GENESIS_RS]) {
 
 const canonical = JSON.parse(readFileSync(CANONICAL, "utf8"));
 
+const fail = (msg) => {
+  console.error(`[sync-addresses] ${msg}`);
+  process.exit(1);
+};
+
+// The book kind decides the shape. No bookKind: a book with its own `aaStack` section
+// (r1005 to r1007). "tok1b": every block-0 contract is under `contracts`, there is no `aaStack`
+// section, and a contract that is not on the network is absent. Anything else is refused.
+if (canonical.bookKind !== undefined && canonical.bookKind !== "tok1b") {
+  fail(`unknown bookKind ${JSON.stringify(canonical.bookKind)} in ${BOOK_RELPATH}`);
+}
+const TOK1B = canonical.bookKind === "tok1b";
+if (TOK1B && canonical.placeholder !== false) fail("the tok1b root book is a placeholder (placeholder must be false)");
+if (TOK1B && "aaStack" in canonical) fail("a tok1b root book must not carry an aaStack section");
+
 // Minimum-shape gate: a malformed canonical must NOT pollute the vendored
-// copy. Reject anything missing `chainId`, `contracts`, or `aaStack`.
-const requiredTop = ["chainId", "contracts", "aaStack"];
+// copy. Reject anything missing `chainId`, `contracts`, or (before tok1b) `aaStack`.
+const requiredTop = TOK1B ? ["chainId", "contracts"] : ["chainId", "contracts", "aaStack"];
 for (const k of requiredTop) {
   if (!(k in canonical)) {
     console.error(`[sync-addresses] canonical is missing required key: ${k}`);
@@ -87,30 +108,46 @@ for (const [name, addr] of allAddresses) {
   }
 }
 
-// The book's genesisHash must equal exactly one R<n>_GENESIS constant in the Rust source.
-const constants = [
-  ...readFileSync(GENESIS_RS, "utf8").matchAll(
-    /pub const (R\d+_GENESIS)\s*:\s*\[u8;\s*32\]\s*=\s*hex32\(\s*"([0-9a-fA-F]*)"\s*\)/g,
-  ),
-].map((m) => ({ name: m[1], hash: `0x${m[2].toLowerCase()}`, ok: /^[0-9a-fA-F]{64}$/.test(m[2]) }));
-const bad = constants.find((c) => !c.ok);
-if (bad) {
-  console.error(`[sync-addresses] ${bad.name} in ${GENESIS_RELPATH} is not 32 bytes`);
-  process.exit(1);
+/** The chain source that confirms the book's genesisHash, as `{ relpath, name }`. */
+function confirmGenesis() {
+  if (TOK1B) {
+    // tok1b: `pub const CHAIN_ID: u64 = <n>;` and `pub const GENESIS: [u8; 32] = [0x.., ...];`.
+    if (!existsSync(TOK1B_CUT_RS)) fail(`a tok1b root book needs ${TOK1B_CUT_RELPATH} to confirm its genesis; not found at ${TOK1B_CUT_RS}`);
+    const src = readFileSync(TOK1B_CUT_RS, "utf8");
+    const ids = [...src.matchAll(/^pub const CHAIN_ID\s*:\s*u64\s*=\s*(\d+)\s*;/gm)];
+    const gens = [...src.matchAll(/^pub const GENESIS\s*:\s*\[u8;\s*32\]\s*=\s*\[([^\]]*)\]\s*;/gm)];
+    if (ids.length !== 1 || gens.length !== 1) fail(`${TOK1B_CUT_RELPATH} must define CHAIN_ID and GENESIS exactly once`);
+    const bytes = gens[0][1].split(",").map((b) => b.trim()).filter(Boolean);
+    if (bytes.length !== 32 || !bytes.every((b) => /^0x[0-9a-fA-F]{2}$/.test(b))) fail(`GENESIS in ${TOK1B_CUT_RELPATH} is not 32 bytes`);
+    const hash = `0x${bytes.map((b) => b.slice(2).toLowerCase()).join("")}`;
+    if (Number(ids[0][1]) !== canonical.chainId) fail(`${TOK1B_CUT_RELPATH} CHAIN_ID ${ids[0][1]} is not the book's chainId ${canonical.chainId}`);
+    if (hash !== canonical.genesisHash) fail(`the root book's genesisHash ${canonical.genesisHash} is not the GENESIS constant in ${TOK1B_CUT_RELPATH} (${hash})`);
+    return { relpath: TOK1B_CUT_RELPATH, name: "GENESIS" };
+  }
+  // Before tok1b: the book's genesisHash must equal exactly one R<n>_GENESIS constant.
+  const constants = [
+    ...readFileSync(GENESIS_RS, "utf8").matchAll(
+      /pub const (R\d+_GENESIS)\s*:\s*\[u8;\s*32\]\s*=\s*hex32\(\s*"([0-9a-fA-F]*)"\s*\)/g,
+    ),
+  ].map((m) => ({ name: m[1], hash: `0x${m[2].toLowerCase()}`, ok: /^[0-9a-fA-F]{64}$/.test(m[2]) }));
+  const bad = constants.find((c) => !c.ok);
+  if (bad) fail(`${bad.name} in ${GENESIS_RELPATH} is not 32 bytes`);
+  const confirming = constants.filter((c) => c.hash === canonical.genesisHash);
+  if (confirming.length !== 1) {
+    fail(
+      `the root book's genesisHash ${canonical.genesisHash} matches ` +
+        `${confirming.length === 0 ? "no R<n>_GENESIS constant" : confirming.map((c) => c.name).join(", ")} in ${GENESIS_RELPATH}`,
+    );
+  }
+  return { relpath: GENESIS_RELPATH, name: confirming[0].name };
 }
-const confirming = constants.filter((c) => c.hash === canonical.genesisHash);
-if (confirming.length !== 1) {
-  console.error(
-    `[sync-addresses] the root book's genesisHash ${canonical.genesisHash} matches ` +
-      `${confirming.length === 0 ? "no R<n>_GENESIS constant" : confirming.map((c) => c.name).join(", ")} in ${GENESIS_RELPATH}`,
-  );
-  process.exit(1);
-}
+const confirmed = confirmGenesis();
 const network = {
   chainId: canonical.chainId,
   genesisHash: canonical.genesisHash,
+  ...(TOK1B ? { bookKind: canonical.bookKind } : {}),
   book: `citrate-chain/${BOOK_RELPATH}`,
-  genesisSource: `citrate-chain/${GENESIS_RELPATH} ${confirming[0].name}`,
+  genesisSource: `citrate-chain/${confirmed.relpath} ${confirmed.name}`,
 };
 
 const serialized = JSON.stringify(canonical, null, 2) + "\n";

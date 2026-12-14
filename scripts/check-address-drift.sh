@@ -16,7 +16,7 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 CHAIN_DIR="${CITRATE_CHAIN_DIR:-$HERE/../citrate-chain}"
 cd "$HERE"
 ID="$(node -p 'require("./src/generated/addresses.json").chainId')"
-for f in "$CHAIN_DIR/contracts/addresses/$ID.json" "$CHAIN_DIR/core/consensus/src/hardening.rs"; do
+for f in "$CHAIN_DIR/contracts/addresses/$ID.json" "$CHAIN_DIR/core/consensus/src/hardening.rs" "$CHAIN_DIR/core/consensus/src/tok1b_cut.rs"; do
   if [ ! -f "$f" ]; then
     echo "[address-drift] citrate-chain input not found at $f"
     echo "  Ensure citrate-chain is a sibling of this repo under citrate-labs/ (or set CITRATE_CHAIN_DIR)."
