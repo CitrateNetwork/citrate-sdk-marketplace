@@ -14,7 +14,7 @@
     "prepublishOnly": "rm -rf dist && tsc -p tsconfig.publish.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "lint": "eslint src --ext .ts",
+    "lint": "eslint src",
     "typecheck": "tsc --noEmit",
     "sync-addresses": "node scripts/sync-addresses.mjs",
     "sync-addresses:check": "node scripts/sync-addresses.mjs --check"
@@ -44,10 +44,12 @@
     "viem": "^2.56.0"
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
     "@types/node": "^22.7.0",
     "@typescript-eslint/eslint-plugin": "^8.70.1",
     "@typescript-eslint/parser": "^8.70.1",
     "eslint": "^10.17.0",
+    "globals": "17.15.1",
     "happy-dom": "^21.0.4",
     "typescript": "^5.6.0",
     "vitest": "^5.0.2"
