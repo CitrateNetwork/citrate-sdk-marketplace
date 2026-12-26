@@ -28,14 +28,16 @@ Typed contract ABIs · calldata builders · an [x402](https://docs.citrate.ai) p
 
 **TOK1B preview · 0.3.0-rc.1**. The published 0.2.1 package targets the retired r1007 network. Both networks use chain ID 40204. Use the candidate's genesis check before reading contracts.
 
-The current book supports provider discovery through InferenceRouter. Four previous contracts are absent. Price estimates, compute credits, training purchases and job posting require a separate compatible deployment. The presence of a calldata builder or an x402 client says nothing about which services are available on the connected network.
+> **Network status (TOK1B, chain 40204, since 2026-12-11).** The live address book includes `ModelRegistry` and `InferenceRouter`. The default client supports provider discovery through `listProviders`. Pricing, job posting, compute credits and training require `ComputePricingOracle`, `ComputeMarketplace`, `BulkComputeGateway` and `ComputePoolTraining`, which are absent on TOK1B.
+>
+> With the default book, `estimateCost`, `getProviderProfile`, `getCreditBalance`, `fetchCreditsLogs` and `minPurchaseUsd` throw `NotOnThisNetworkError` before any RPC call. To use those methods on a compatible deployment, supply its `addresses` and `expectedGenesisHash`. The availability of calldata builders and x402 helpers does not establish service availability on a particular network.
 
 ## Quick facts
 
 | | |
 |---|---|
 | **Package** | `@citratelabs/marketplace-sdk` (public npm) |
-| **What it does** | Read providers on TOK1B and build calldata for explicitly supported deployments |
+| **What it does** | List providers on TOK1B. Build calldata for job posting and credit purchases on compatible deployments. Sign x402 payments for supported services. |
 | **Chain** | Citrate Network — EVM-compatible, GhostDAG, chain ID **40204**, RPC `https://rpc.citrate.ai` |
 | **Language / target** | TypeScript, ESM, Node.js ≥ 20 and modern browsers |
 | **Runtime dependency** | [`viem`](https://viem.sh) `^2.56` (peer to your app's client) |
@@ -60,7 +62,7 @@ The current book supports provider discovery through InferenceRouter. Four previ
 
 Use `MarketplaceClient` to read provider listings. For other deployments, pass an explicit address map and expected genesis. Choose a wallet and payment flow supported on that deployment.
 
-**Not on this network.** The TOK1B book has `ModelRegistry` and `InferenceRouter`. It has no `ComputePricingOracle`, `ComputeMarketplace`, `BulkComputeGateway` or `ComputePoolTraining`, so those entries of `TESTNET_ADDRESSES` are `null` (`ABSENT_ON_THIS_NETWORK` lists them). With the default book, `estimateCost`, `getProviderProfile`, `getCreditBalance`, `fetchCreditsLogs` and `minPurchaseUsd` throw `NotOnThisNetworkError` (code `not_on_this_network`) before any RPC call. They never use an address of an earlier network and never answer with a placeholder value. `listProviders` works. The calldata builders and event parsers take the contract address from you and are unchanged. On a network that has the contracts, pass your own `addresses`.
+**Contract availability.** The four absent contracts in the [network status](#citratelabsmarketplace-sdk) have `null` entries in `TESTNET_ADDRESSES`. Use `ABSENT_ON_THIS_NETWORK` to check availability and handle the `not_on_this_network` error code. The SDK never falls back to an address from an earlier network. Calldata builders and event parsers use the addresses you supply.
 
 **Network guard.** Several networks share chain id 40204 (r1005, r1006, r1007 and TOK1B do), so with the default address book `MarketplaceClient` reads block 0 before its first contract read and throws `MarketplaceError` with code `wrong_network` unless the hash is `EXPECTED_GENESIS_HASH`. Call `market.verifyNetwork()` to check up front. When you pass your own `addresses` no check runs unless you also pass `expectedGenesisHash`; `expectedGenesisHash: null` turns it off.
 
