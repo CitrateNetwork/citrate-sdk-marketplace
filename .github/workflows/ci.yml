@@ -29,6 +29,21 @@ jobs:
         run: node scripts/check-npmrc.mjs
       - name: Install dependencies
         run: npm ci
+      - name: Import the packed SDK with native Node ESM
+        run: |
+          npm run build:publish
+          archive=$(npm pack --ignore-scripts --silent)
+          mkdir -p smoke/node_modules/@citratelabs/marketplace-sdk
+          tar -xzf "$archive" -C smoke/node_modules/@citratelabs/marketplace-sdk --strip-components=1
+          cd smoke
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+          import { EXPECTED_GENESIS_HASH, TESTNET_ADDRESSES } from '@citratelabs/marketplace-sdk';
+          const book = JSON.parse(readFileSync('../src/generated/addresses.json', 'utf8'));
+          assert.equal(EXPECTED_GENESIS_HASH, book.genesisHash);
+          assert.equal(TESTNET_ADDRESSES.modelRegistry, book.contracts.ModelRegistry ?? null);
+          JS
       - name: Production dependency audit (blocking, high+)
         run: npm audit --omit=dev --audit-level=high
       - name: Full dependency audit (advisory)

@@ -9,13 +9,12 @@
 // versus the gateway / node-agent / explorer.
 import type { Address } from 'viem';
 
-import canonicalAddresses from './generated/addresses.json';
-import canonicalNetwork from './generated/network.json';
+import { contracts, genesisHash } from './generated/book.js';
 
 /// Block-0 hash of the network the vendored book describes (TOK1B, the live network since
 /// 2026-12-11). Every network on chain id 40204 shares that id, so MarketplaceClient compares
 /// block 0 with this before it reads the book's contracts.
-export const EXPECTED_GENESIS_HASH: string = canonicalNetwork.genesisHash.toLowerCase();
+export const EXPECTED_GENESIS_HASH: string = genesisHash.toLowerCase();
 
 /// Citrate testnet (chain id 40204).
 export const CITRATE_TESTNET_CHAIN_ID = 40204 as const;
@@ -33,7 +32,7 @@ export const BOOK_NAMES = {
 export type MarketplaceAddressKey = keyof typeof BOOK_NAMES;
 
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
-const BOOK_CONTRACTS = canonicalAddresses.contracts as Record<string, string | undefined>;
+const BOOK_CONTRACTS: Record<string, string | undefined> = contracts;
 
 /// The book's address for `name`, or `null` when the book has no such contract. Absent stays
 /// absent: no address of an earlier network and no zero address stands in for it.
