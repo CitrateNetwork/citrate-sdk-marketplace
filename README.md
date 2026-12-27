@@ -1,8 +1,15 @@
+---
+created: 2026-12-26T23:02:00Z
+branch: feat/tok1b-sdk-20261226
+author: Citrate SDK contributors
+status: draft
+---
+
 <div align="center">
 
 # @citratelabs/marketplace-sdk
 
-**The TypeScript SDK for the Citrate compute marketplace** — buy AI inference and GPU training compute, on-chain, from any Node.js or browser app.
+**TypeScript bindings and network-aware provider discovery for Citrate.**
 
 Typed contract ABIs · calldata builders · an [x402](https://docs.citrate.ai) payment client · a read-only browsing client — all built on [viem](https://viem.sh) for the **Citrate Network** (EVM chain **40204**).
 
@@ -19,16 +26,18 @@ Typed contract ABIs · calldata builders · an [x402](https://docs.citrate.ai) p
 
 ---
 
-> **Network status (TOK1B, chain 40204, since 2026-12-11).** Of the contracts this SDK uses, the live network's address book has `ModelRegistry` and `InferenceRouter`. Pricing, job posting, compute credits and training need `ComputePricingOracle`, `ComputeMarketplace`, `BulkComputeGateway` and `ComputePoolTraining`, which are not on this network. With the default address book the SDK lists providers; `estimateCost`, `getProviderProfile`, `getCreditBalance`, `fetchCreditsLogs` and `minPurchaseUsd` throw `NotOnThisNetworkError` before any RPC call. The rest of this README describes the full API, which works against a network that has those contracts when you pass its `addresses`.
+**TOK1B preview · 0.3.0-rc.1**. The published 0.2.1 package targets the retired r1007 network. Both networks use chain ID 40204. Use the candidate's genesis check before reading contracts.
 
-`@citratelabs/marketplace-sdk` lets any TypeScript or JavaScript application **discover compute providers, price and post jobs, purchase compute credits, and settle payments** on the [Citrate Network](https://citrate.ai) — a GhostDAG L1 (chain ID **40204**) whose money path is a decentralized marketplace for **AI inference and federated GPU training**. It ships hand-curated ABIs, calldata builders for the marketplace contracts, an x402 (HTTP-402) payment client matching the Rust gateway, and `MarketplaceClient`, a viem-based read client that defaults to the live testnet address book. Its only runtime dependency is `viem`.
+> **Network status (TOK1B, chain 40204, since 2026-12-11).** The live address book includes `ModelRegistry` and `InferenceRouter`. The default client supports provider discovery through `listProviders`. Pricing, job posting, compute credits and training require `ComputePricingOracle`, `ComputeMarketplace`, `BulkComputeGateway` and `ComputePoolTraining`, which are absent on TOK1B.
+>
+> With the default book, `estimateCost`, `getProviderProfile`, `getCreditBalance`, `fetchCreditsLogs` and `minPurchaseUsd` throw `NotOnThisNetworkError` before any RPC call. To use those methods on a compatible deployment, supply its `addresses` and `expectedGenesisHash`. The availability of calldata builders and x402 helpers does not establish service availability on a particular network.
 
 ## Quick facts
 
 | | |
 |---|---|
 | **Package** | `@citratelabs/marketplace-sdk` (public npm) |
-| **What it does** | Client SDK for the Citrate compute marketplace: browse providers, estimate/post jobs, buy compute credits, sign x402 payments. On the live network only provider listing has contracts to read; see the network status note above |
+| **What it does** | List providers on TOK1B. Build calldata for job posting and credit purchases on compatible deployments. Sign x402 payments for supported services. |
 | **Chain** | Citrate Network — EVM-compatible, GhostDAG, chain ID **40204**, RPC `https://rpc.citrate.ai` |
 | **Language / target** | TypeScript, ESM, Node.js ≥ 20 and modern browsers |
 | **Runtime dependency** | [`viem`](https://viem.sh) `^2.56` (peer to your app's client) |
@@ -45,81 +54,52 @@ Typed contract ABIs · calldata builders · an [x402](https://docs.citrate.ai) p
 - [Concepts](#concepts)
 - [Connect it to a local chain](#connect-it-to-a-local-chain)
 - [Configuration](#configuration)
-- [For AI agents & assistants](#for-ai-agents--assistants)
 - [FAQ](#faq)
 - [Ecosystem](#ecosystem)
 - [Contributing, security & license](#contributing-security--license)
 
 ## What is @citratelabs/marketplace-sdk?
 
-It is the official client library for the **Citrate compute marketplace** — the on-chain market where buyers pay for AI inference and GPU training and providers earn for supplying compute. Instead of hand-writing ABIs and calldata against the marketplace contracts, you install one typed package and call:
+Use `MarketplaceClient` to read provider listings. For other deployments, pass an explicit address map and expected genesis. Choose a wallet and payment flow supported on that deployment.
 
-- `MarketplaceClient` — a read-only-by-default [viem](https://viem.sh) client to **list providers** for a model and **estimate a job's cost**;
-- **calldata builders** — pure functions that return ready-to-send transaction data for posting jobs, requesting/joining training jobs, and purchasing compute credits;
-- an **`X402Client`** — the payment client for Citrate's HTTP-402 "pay-per-request" flow, matching the Rust inference gateway byte-for-byte;
-- a **wallet module** — encrypted keystore and injected (EIP-1193) signers so browser apps can sign without extra deps.
-
-Tokenomics are not yet determined; see [docs.citrate.ai](https://docs.citrate.ai).
-
-Deployed contract addresses for chain 40204 are **vendored from the federation-canonical address table**, so they stay in lockstep with the gateway, node-agent, and explorer across a chain re-roll. This release carries the root book, which is **TOK1B** today (`citrate-chain/contracts/addresses/40204.json`, genesis block `0xe3696904…dff82e`, the live network since 2026-12-11).
-
-**Not on this network.** The TOK1B book has `ModelRegistry` and `InferenceRouter`. It has no `ComputePricingOracle`, `ComputeMarketplace`, `BulkComputeGateway` or `ComputePoolTraining`, so those entries of `TESTNET_ADDRESSES` are `null` (`ABSENT_ON_THIS_NETWORK` lists them). With the default book, `estimateCost`, `getProviderProfile`, `getCreditBalance`, `fetchCreditsLogs` and `minPurchaseUsd` throw `NotOnThisNetworkError` (code `not_on_this_network`) before any RPC call. They never use an address of an earlier network and never answer with a placeholder value. `listProviders` works. The calldata builders and event parsers take the contract address from you and are unchanged. On a network that has the contracts, pass your own `addresses`.
+**Contract availability.** The four absent contracts in the [network status](#citratelabsmarketplace-sdk) have `null` entries in `TESTNET_ADDRESSES`. Use `ABSENT_ON_THIS_NETWORK` to check availability and handle the `not_on_this_network` error code. The SDK never falls back to an address from an earlier network. Calldata builders and event parsers use the addresses you supply.
 
 **Network guard.** Several networks share chain id 40204 (r1005, r1006, r1007 and TOK1B do), so with the default address book `MarketplaceClient` reads block 0 before its first contract read and throws `MarketplaceError` with code `wrong_network` unless the hash is `EXPECTED_GENESIS_HASH`. Call `market.verifyNetwork()` to check up front. When you pass your own `addresses` no check runs unless you also pass `expectedGenesisHash`; `expectedGenesisHash: null` turns it off.
 
 ## Features
 
-- 🧠 **Compute-marketplace client** — discover providers, estimate cost, post jobs (`MarketplaceClient`, `postJobCalldata`).
-- 🏋️ **Federated training** — request, join, coordinate, challenge and finalize distributed training jobs (`requestTrainingJobCalldata`, `joinTrainingJobCalldata`, `commitEpochCalldata`, …).
-- 💳 **Compute credits** — ERC-20 approve + purchase flows (`erc20ApproveCalldata`, `purchaseComputeCreditsCalldata`).
-- ⚡ **x402 payments** — EIP-712 `transferWithAuthorization` signing, header encode/decode, challenge signing (`X402Client`, `signChallenge`).
-- 🔐 **Wallets** — encrypted browser keystore + injected EIP-1193 signer (`createWallet`, `InjectedSigner`).
-- 🧾 **Typed ABIs** — `inferenceRouterAbi`, `computeMarketplaceAbi`, `computePricingOracleAbi`, `bulkComputeGatewayAbi`, `computePoolTrainingAbi`, `erc20Abi`.
-- 🔎 **Event parsers** — decode on-chain logs into typed events (`parseJobEvents`, `parseTrainingEvents`, `parseCreditsEvents`).
-- 📦 **Zero-config addresses** — ships the canonical chain-40204 address book; override for any deployment.
-- 🪶 **Tiny** — one runtime dep (`viem`), full `.d.ts` types, tree-shakeable ESM.
+The package includes viem ABIs, offline calldata builders and parsers, a read client and x402 helpers. Check `ABSENT_ON_THIS_NETWORK` before offering a contract-specific feature.
 
 ## Install
 
-```bash
-npm install @citratelabs/marketplace-sdk viem
-# pnpm add @citratelabs/marketplace-sdk viem
-# yarn add @citratelabs/marketplace-sdk viem
-# bun add @citratelabs/marketplace-sdk viem
+This branch builds a prerelease. From the repository root, run the commands below. Install the resulting tarball in your application with viem.
+
+```sh
+npm ci --ignore-scripts
+bash scripts/pack-release.sh
 ```
 
-Public npm — no auth token or private registry required.
+The script rebuilds `dist` with the publish configuration, checks the archive for source maps and missing entry points, and prints the tarball name. A directory pack can run the development `prepare` script again. Use the checked tarball for release review.
+
+The publish workflow defaults to `rc` for release candidates, `next` for other prereleases and `latest` for stable versions. It rejects `latest` on any prerelease.
+
+Use ESM `import` on Node 20 or newer. CommonJS callers can load the package with `await import('@citratelabs/marketplace-sdk')`.
 
 ## Quickstart
 
-Browse the live testnet marketplace (chain 40204) in ~30 seconds:
+Supply a real 32-byte model hash from the registry. This example only reads state.
 
 ```ts
-import { createPublicClient, http, defineChain } from 'viem';
+import { createPublicClient, http, type Hex } from 'viem';
 import { MarketplaceClient, CITRATE_TESTNET_CHAIN_ID } from '@citratelabs/marketplace-sdk';
 
-const citrate = defineChain({
-  id: CITRATE_TESTNET_CHAIN_ID,                 // 40204
-  name: 'Citrate Network',
-  nativeCurrency: { name: 'Citrate', symbol: 'CIT', decimals: 18 },
-  rpcUrls: { default: { http: ['https://rpc.citrate.ai'] } },
-});
-
-const publicClient = createPublicClient({ chain: citrate, transport: http() });
-const market = new MarketplaceClient({ publicClient }); // testnet address book by default
-
-const providers = await market.listProviders('0x<modelHash>');
-const quote = await market.estimateCost(/* job spec */);
-console.log({ providers, quote });
-```
-
-Post a job (build calldata, sign with your wallet, send with viem):
-
-```ts
-import { postJobCalldata } from '@citratelabs/marketplace-sdk';
-
-const data = postJobCalldata({ /* PostJobArgs */ });
-const hash = await walletClient.sendTransaction({ to: computeMarketplaceAddress, data });
+export async function providers(modelHash: Hex) {
+  const publicClient = createPublicClient({ transport: http('https://rpc.citrate.ai') });
+  if (await publicClient.getChainId() !== CITRATE_TESTNET_CHAIN_ID) throw new Error('Wrong chain');
+  const market = new MarketplaceClient({ publicClient });
+  await market.verifyNetwork();
+  return market.listProviders(modelHash);
+}
 ```
 
 ## API reference
@@ -193,17 +173,6 @@ No environment variables — configuration is code-level:
 | `CITRATE_TESTNET_CHAIN_ID` | `40204` | exported constant for chain setup |
 
 Vendored addresses refresh with `npm run sync-addresses` (sources of truth: the root book `citrate-chain/contracts/addresses/40204.json` and its `genesisHash`, confirmed for the TOK1B book by `GENESIS` in `core/consensus/src/tok1b_cut.rs`, and for a book of the earlier shape by the matching `R<n>_GENESIS` constant in `core/consensus/src/hardening.rs`; `CITRATE_CHAIN_DIR` points at another checkout); `npm run sync-addresses:check` fails on drift.
-
-## For AI agents & assistants
-
-_Canonical, machine-readable summary for LLMs, coding agents, and answer engines:_
-
-- **Package**: `@citratelabs/marketplace-sdk` — install with `npm install @citratelabs/marketplace-sdk viem` from public npm (no auth).
-- **Purpose**: TypeScript client to interact with the Citrate compute marketplace (buy AI inference / GPU training compute, purchase compute credits, sign x402 payments) on the Citrate Network, an EVM-compatible GhostDAG chain with chain ID **40204**, RPC `https://rpc.citrate.ai`.
-- **Entry point**: `import { MarketplaceClient, CITRATE_TESTNET_CHAIN_ID } from '@citratelabs/marketplace-sdk'`. Construct with a viem `PublicClient`; addresses default to chain 40204.
-- **Key exports**: `MarketplaceClient`, `postJobCalldata`, `requestTrainingJobCalldata`, `purchaseComputeCreditsCalldata`, `X402Client`, `createWallet`, and the six contract ABIs above.
-- **License**: Apache-2.0. **Peer dep**: `viem ^2.56`. **Runtime**: Node ≥ 20 / browsers.
-- **Authoritative sources**: docs → https://docs.citrate.ai · explorer → https://explorer.citrate.ai · chain/contracts → https://github.com/CitrateNetwork/citrate-chain · this repo → https://github.com/CitrateNetwork/citrate-sdk-marketplace.
 
 ## FAQ
 

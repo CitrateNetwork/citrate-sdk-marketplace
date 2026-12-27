@@ -1,12 +1,25 @@
+---
+created: 2026-12-26T23:02:00Z
+branch: feat/tok1b-sdk-20261226
+author: Citrate SDK contributors
+status: draft
+---
+
 # Changelog
 
 All notable changes to `@citratelabs/marketplace-sdk` are documented here. This project follows
 [Semantic Versioning](https://semver.org/); while it is 0.x, a minor release may carry breaking
 changes.
 
-## [Unreleased]
+## [Unreleased] · 0.3.0-rc.1
+
+The package declares ESM. Use `import` or dynamic `import()`. The address generator now produces a typed runtime module from the canonical book. Native Node no longer needs a JSON loader. Use `npm run sync-addresses:check` to check both artifacts.
 
 ### Changed
+
+- The release workflow chooses a channel from the package version. Prereleases
+  cannot use `latest`. CI and release use `bash scripts/pack-release.sh` to
+  produce a clean archive and reject source maps or missing entry points.
 
 - Breaking (0.x): the vendored address book and the genesis check move to the TOK1B network (live
   since 2026-12-11, chain id still 40204). `EXPECTED_GENESIS_HASH` is

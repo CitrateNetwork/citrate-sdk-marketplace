@@ -231,7 +231,6 @@ export class MarketplaceClient {
       } catch (cause) {
         // One bad provider doesn't sink the whole list — log and skip.
         // (Production may want to surface this; webapp can retry.)
-        // eslint-disable-next-line no-console
         console.warn('getProviderInfo failed for', addr, cause);
       }
     }
