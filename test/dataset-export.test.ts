@@ -18,14 +18,14 @@ const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 const approvals = (subject: DatasetConsentSubject): AuthenticatedDatasetConsent[] =>
   scope.contributorIds.toReversed().map((contributorId) => ({ ...subject, contributorId, decision: 'approved' }));
 const authorities = (overrides: Partial<DatasetExportAuthority> = {}): DatasetExportAuthority => ({
-  scan: async (bytes) => ({ status: 'clear', digest: sha256(bytes) }),
+  scan: async (bytes, mediaType) => ({ status: 'clear', digest: sha256(bytes), mediaType }),
   getCurrentConsents: async (subject) => approvals(subject),
   ...overrides,
 });
 
 describe('version-scoped sanitized dataset export', () => {
   it('scans and releases only allowlisted JSONL with the same digest consent approved', async () => {
-    const scan = vi.fn<DatasetExportAuthority['scan']>(async (bytes) => ({ status: 'clear', digest: sha256(bytes) }));
+    const scan = vi.fn<DatasetExportAuthority['scan']>(async (bytes, mediaType) => ({ status: 'clear', digest: sha256(bytes), mediaType }));
     const getCurrentConsents = vi.fn<DatasetExportAuthority['getCurrentConsents']>(async (subject) => approvals(subject));
     const exported = await releaseDatasetExport({
       format: 'jsonl',
@@ -37,16 +37,16 @@ describe('version-scoped sanitized dataset export', () => {
     expect(exported.digest).toBe(sha256(exported.bytes));
     expect(getCurrentConsents.mock.calls[0][0]).toEqual({
       datasetId: scope.datasetId, datasetVersion: scope.datasetVersion, termsVersion: scope.termsVersion,
-      exportDigest: exported.digest,
+      exportDigest: exported.digest, mediaType: 'application/x-ndjson',
     });
   });
 
   it('passes through scanner-cleared text and leaves no mutable references to the attested bytes', async () => {
     const exported = await releaseDatasetExport(text, scope, authorities({
-      scan: async (bytes) => {
+      scan: async (bytes, mediaType) => {
         const digest = sha256(bytes);
         (bytes as Uint8Array).fill(0);
-        return { status: 'clear', digest };
+        return { status: 'clear', digest, mediaType };
       },
     }));
     expect(exported.mediaType).toBe('text/plain');
@@ -60,7 +60,7 @@ describe('version-scoped sanitized dataset export', () => {
     const subject = await previewDatasetExportConsent(text, scope, authority);
     expect(subject).toEqual({
       datasetId: scope.datasetId, datasetVersion: scope.datasetVersion, termsVersion: scope.termsVersion,
-      exportDigest: sha256(new TextEncoder().encode(text.text)),
+      exportDigest: sha256(new TextEncoder().encode(text.text)), mediaType: 'text/plain',
     });
     const approved = authorities({ getCurrentConsents: async () => approvals(subject) });
     await expect(releaseDatasetExport(text, scope, approved)).resolves.toMatchObject({ digest: subject.exportDigest });
@@ -71,16 +71,30 @@ describe('version-scoped sanitized dataset export', () => {
     const getCurrentConsents = vi.fn<DatasetExportAuthority['getCurrentConsents']>(async (subject) => approvals(subject));
     for (const status of ['blocked', 'uncertain'] as const) {
       await expect(releaseDatasetExport(text, scope, authorities({
-        getCurrentConsents, scan: async (bytes) => ({ status, digest: sha256(bytes) }),
+        getCurrentConsents, scan: async (bytes, mediaType) => ({ status, digest: sha256(bytes), mediaType }),
       }))).rejects.toThrow(/scan did not clear/);
     }
     await expect(releaseDatasetExport(text, scope, authorities({
-      getCurrentConsents, scan: async () => ({ status: 'clear', digest: sha256(new Uint8Array()) }),
+      getCurrentConsents, scan: async (_, mediaType) => ({ status: 'clear', digest: sha256(new Uint8Array()), mediaType }),
     }))).rejects.toThrow(/scan did not clear/);
     await expect(releaseDatasetExport(text, scope, authorities({
       getCurrentConsents, scan: async () => { throw new Error('private scanner detail'); },
     }))).rejects.toThrow(/^Dataset export scanner unavailable$/);
     expect(getCurrentConsents).not.toHaveBeenCalled();
+  });
+
+  it('does not reuse a scan or approval for identical bytes in a different format', async () => {
+    const jsonl = { format: 'jsonl', rows: [{ question: 'Why?' }] } as const;
+    const rawText = { format: 'text', text: '{"question":"Why?"}\n' } as const;
+    const subject = await previewDatasetExportConsent(rawText, scope, authorities());
+    const ndjsonSubject = await previewDatasetExportConsent(jsonl, scope, authorities());
+    expect(ndjsonSubject.exportDigest).toBe(subject.exportDigest);
+    await expect(releaseDatasetExport(jsonl, scope, authorities({
+      getCurrentConsents: async () => approvals(subject),
+    }))).rejects.toThrow(/requires every contributor/);
+    await expect(releaseDatasetExport(jsonl, scope, authorities({
+      scan: async () => ({ status: 'clear', digest: subject.exportDigest, mediaType: 'text/plain' }),
+    }))).rejects.toThrow(/scan did not clear/);
   });
 
   it('denies missing, revoked, duplicate, and mismatched approvals', async () => {

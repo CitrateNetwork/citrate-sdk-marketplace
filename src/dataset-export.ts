@@ -13,6 +13,7 @@ export type SanitizedExportCandidate =
   | { readonly format: 'text'; readonly text: string }
   | { readonly format: 'jsonl'; readonly rows: readonly Readonly<Record<string, unknown>>[] };
 
+/** Trusted inputs from a source the caller has already verified as eligible for marketplace use. */
 export interface DatasetExportScope {
   readonly datasetId: string;
   readonly datasetVersion: number;
@@ -28,6 +29,7 @@ export interface DatasetConsentSubject {
   readonly datasetVersion: number;
   readonly termsVersion: string;
   readonly exportDigest: Hex;
+  readonly mediaType: DatasetExport['mediaType'];
 }
 
 export interface AuthenticatedDatasetConsent extends DatasetConsentSubject {
@@ -44,6 +46,7 @@ export interface DatasetExportAuthority {
   scan(bytes: Readonly<Uint8Array>, mediaType: DatasetExport['mediaType']): Promise<{
     readonly status: 'clear' | 'blocked' | 'uncertain';
     readonly digest: Hex;
+    readonly mediaType: DatasetExport['mediaType'];
   }>;
   getCurrentConsents(subject: DatasetConsentSubject): Promise<readonly AuthenticatedDatasetConsent[]>;
 }
@@ -135,12 +138,12 @@ async function scanCandidate(
   const bytes = new TextEncoder().encode(text);
   if (bytes.length > MAX_BYTES) throw new RangeError('Dataset export exceeds size limit');
   const digest = sha256(bytes);
-  const subject = Object.freeze({ datasetId, datasetVersion, termsVersion, exportDigest: digest });
+  const subject = Object.freeze({ datasetId, datasetVersion, termsVersion, exportDigest: digest, mediaType });
 
   let attestation: Awaited<ReturnType<DatasetExportAuthority['scan']>>;
   try { attestation = await authority.scan(bytes.slice(), mediaType); }
   catch { throw new Error('Dataset export scanner unavailable'); }
-  if (attestation?.status !== 'clear' || attestation.digest !== digest) {
+  if (attestation?.status !== 'clear' || attestation.digest !== digest || attestation.mediaType !== mediaType) {
     throw new Error('Dataset export scan did not clear these bytes');
   }
   return { bytes, mediaType, subject };
@@ -174,7 +177,8 @@ export async function releaseDatasetExport(
   }
   for (const consent of consents) {
     if (consent?.decision !== 'approved' || consent.datasetId !== datasetId || consent.datasetVersion !== datasetVersion
-      || consent.termsVersion !== termsVersion || consent.exportDigest !== digest || !outstanding.delete(consent.contributorId)) {
+      || consent.termsVersion !== termsVersion || consent.exportDigest !== digest || consent.mediaType !== mediaType
+      || !outstanding.delete(consent.contributorId)) {
       throw new Error('Dataset export requires every contributor’s approval');
     }
   }
