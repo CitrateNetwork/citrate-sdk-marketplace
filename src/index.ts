@@ -4,6 +4,17 @@
 // viem dep just for the types we accept.
 export type { Address, Hex } from 'viem';
 
+export {
+  previewDatasetExportConsent,
+  releaseDatasetExport,
+  type AuthenticatedDatasetConsent,
+  type DatasetConsentSubject,
+  type DatasetExport,
+  type DatasetExportAuthority,
+  type DatasetExportScope,
+  type SanitizedExportCandidate,
+} from './dataset-export.js';
+
 export { bulkComputeGatewayAbi } from './abi/bulk-compute-gateway.js';
 export { computeMarketplaceAbi } from './abi/compute-marketplace.js';
 export { computePoolTrainingAbi } from './abi/compute-pool-training.js';
