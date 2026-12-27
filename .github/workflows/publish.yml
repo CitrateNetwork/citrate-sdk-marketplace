@@ -116,5 +116,6 @@ jobs:
           if npm view "$NAME@$VER" version >/dev/null 2>&1; then
             echo "$NAME@$VER already published; skipping."
           else
-            npm publish --access public --provenance --tag "$DIST_TAG"
+            archive=$(bash scripts/pack-release.sh)
+            npm publish --access public --provenance --tag "$DIST_TAG" "$archive"
           fi

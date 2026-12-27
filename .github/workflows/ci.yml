@@ -31,8 +31,7 @@ jobs:
         run: npm ci
       - name: Import the packed SDK with native Node ESM
         run: |
-          npm run build:publish
-          archive=$(npm pack --ignore-scripts --silent)
+          archive=$(bash scripts/pack-release.sh)
           mkdir -p smoke/node_modules/@citratelabs/marketplace-sdk
           tar -xzf "$archive" -C smoke/node_modules/@citratelabs/marketplace-sdk --strip-components=1
           cd smoke

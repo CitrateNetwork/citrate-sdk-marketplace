@@ -75,10 +75,13 @@ The package includes viem ABIs, offline calldata builders and parsers, a read cl
 This branch builds a prerelease. From the repository root, run the commands below. Install the resulting tarball in your application with viem.
 
 ```sh
-npm ci
-npm run build:publish
-npm pack --ignore-scripts
+npm ci --ignore-scripts
+bash scripts/pack-release.sh
 ```
+
+The script rebuilds `dist` with the publish configuration, checks the archive for source maps and missing entry points, and prints the tarball name. A directory pack can run the development `prepare` script again. Use the checked tarball for release review.
+
+The publish workflow defaults to `rc` for release candidates, `next` for other prereleases and `latest` for stable versions. It rejects `latest` on any prerelease.
 
 Use ESM `import` on Node 20 or newer. CommonJS callers can load the package with `await import('@citratelabs/marketplace-sdk')`.
 

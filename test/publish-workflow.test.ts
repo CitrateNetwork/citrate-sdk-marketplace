@@ -131,3 +131,48 @@ describe('npm dist-tag selection', () => {
     }
   });
 });
+
+describe('Marketplace release archive', () => {
+  const script = join(here, '..', 'scripts', 'pack-release.sh');
+  const ci = readFileSync(join(here, '..', '.github', 'workflows', 'ci.yml'), 'utf8');
+
+  test('CI imports and the release job publishes the checked archive', () => {
+    expect(ci).toContain('archive=$(bash scripts/pack-release.sh)');
+    expect(ci).toContain('tar -xzf "$archive"');
+    expect(workflow).toContain('archive=$(bash scripts/pack-release.sh)');
+    expect(workflow).toContain('npm publish --access public --provenance --tag "$DIST_TAG" "$archive"');
+  });
+
+  test.each([false, true])('checks packed output when source maps are present: %s', (maps) => {
+    const cwd = mkdtempSync(join(tmpdir(), 'marketplace-pack-'));
+    try {
+      writeFileSync(join(cwd, 'package.json'), JSON.stringify({
+        name: 'pack-test', version: '1.0.0', files: ['dist'],
+        scripts: {
+          prepublishOnly: 'node build.cjs',
+          prepare: 'node -e "process.exit(2)"',
+        },
+      }));
+      writeFileSync(join(cwd, 'build.cjs'), [
+        "const fs = require('node:fs');",
+        "fs.mkdirSync('dist');",
+        "fs.writeFileSync('dist/index.js', 'export {};');",
+        "fs.writeFileSync('dist/index.d.ts', 'export {};');",
+        maps ? "fs.writeFileSync('dist/index.d.ts.map', '{}');" : '',
+      ].join('\n'));
+      const result = spawnSync('bash', [script], {
+        cwd, encoding: 'utf8',
+        env: { PATH: process.env.PATH, HOME: cwd, npm_config_offline: 'true' },
+      });
+      if (maps) {
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('source maps');
+      } else {
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout.trim()).toBe('pack-test-1.0.0.tgz');
+      }
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+});
