@@ -4,6 +4,12 @@
 // viem dep just for the types we accept.
 export type { Address, Hex } from 'viem';
 
+export {
+  allocateContributionPool,
+  type ContributionAllocation,
+  type ContributionShare,
+} from './contribution-allocation.js';
+
 export { bulkComputeGatewayAbi } from './abi/bulk-compute-gateway.js';
 export { computeMarketplaceAbi } from './abi/compute-marketplace.js';
 export { computePoolTrainingAbi } from './abi/compute-pool-training.js';
