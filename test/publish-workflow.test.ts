@@ -6,7 +6,9 @@
 // have teeth if a failure blocks publish — assert the escape hatch
 // stays gone.
 
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
@@ -81,5 +83,51 @@ describe('publish workflow uses npm trusted publishing (OIDC)', () => {
     expect(lines).toMatch(/\^\(latest\|next\|beta\|rc\)\$/);
     expect(lines).toMatch(/DIST_TAG:\s*\$\{\{\s*github\.event\.inputs\.tag/);
     expect(lines).not.toMatch(/run:[^\n]*\$\{\{\s*github\.event\.inputs/);
+  });
+});
+
+describe('npm dist-tag selection', () => {
+  test('both tag pushes and blank dispatches leave the default to the version guard', () => {
+    expect(workflow).not.toMatch(/^\s*default:\s*['"]?latest/m);
+    expect(workflow).toMatch(/^\s*DIST_TAG:\s*\$\{\{\s*github\.event\.inputs\.tag\s*\}\}\s*$/m);
+    expect(workflow).toContain('npm publish --access public --provenance --tag "$DIST_TAG"');
+  });
+
+  // Run the workflow's actual Bash selection logic, stopping before any registry command.
+  const step = workflow.slice(workflow.indexOf('- name: Publish to npm'));
+  const guard = step.match(/run: \|\n([\s\S]*?)\n\s*if npm view /)?.[1];
+  test.each([
+    ['0.3.0-rc.1', '', 'rc'],
+    ['0.3.0-rc', '', 'rc'],
+    ['0.3.0-rc.2+build-7', '', 'rc'],
+    ['0.3.0-beta.1', '', 'next'],
+    ['0.3.0-alpha+build-rc.1', '', 'next'],
+    ['0.3.0-rcpreview', '', 'next'],
+    ['0.3.0-beta.2', 'rc', 'rc'],
+    ['0.3.0', '', 'latest'],
+    ['0.3.0+build-7', '', 'latest'],
+    ['0.3.0', 'latest', 'latest'],
+    ['0.3.0', 'rc', 'rc'],
+    ['0.3.0-rc.1', 'next', 'next'],
+    ['0.3.0-rc.1', 'beta', 'beta'],
+    ['0.3.0-rc.1', 'rc', 'rc'],
+    ['0.3.0-rc.1', 'latest', null],
+    ['0.3.0-alpha.2+build.7', 'latest', null],
+    ['0.3.0-beta', 'latest', null],
+    ['0.3.0', 'unsupported', null],
+  ])('version %s with input "%s" selects %s', (version, input, expected) => {
+    expect(guard).toBeDefined();
+    expect(guard).not.toMatch(/\bnpm (view|publish)\b/);
+    const cwd = mkdtempSync(join(tmpdir(), 'marketplace-tag-'));
+    try {
+      writeFileSync(join(cwd, 'package.json'), JSON.stringify({ name: 'tag-test', version }));
+      const result = spawnSync('/bin/bash', ['-eu', '-c', guard + '\necho "$DIST_TAG"'], {
+        cwd, encoding: 'utf8', env: { PATH: dirname(process.execPath), DIST_TAG: input },
+      });
+      expect(result.status, result.stderr).toBe(expected === null ? 1 : 0);
+      if (expected !== null) expect(result.stdout.trim()).toBe(expected);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 });

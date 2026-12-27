@@ -15,9 +15,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'npm dist-tag (latest, next, etc.) — defaults to latest'
+        description: 'npm dist-tag (latest, next, beta, rc). Defaults to rc for release candidates, next for other prereleases, latest for stable.'
         required: false
-        default: 'latest'
+        type: string
   push:
     tags:
       - 'v*'
@@ -91,14 +91,28 @@ jobs:
           # the string and execute inside the publish job. Pass it through env:
           # instead, so bash only ever sees it as data, and validate it against
           # a strict allowlist below.
-          DIST_TAG: ${{ github.event.inputs.tag || 'latest' }}
+          DIST_TAG: ${{ github.event.inputs.tag }}
         run: |
+          VER=$(node -p "require('./package.json').version")
+          # Build metadata may contain hyphens even on a stable version.
+          BASE="${VER%%+*}"
+          if [[ "$BASE" == *-* ]]; then
+            case "${BASE#*-}" in
+              rc|rc.*) DIST_TAG="${DIST_TAG:-rc}" ;;
+              *)       DIST_TAG="${DIST_TAG:-next}" ;;
+            esac
+            if [[ "$DIST_TAG" == latest ]]; then
+              echo "::error::A prerelease cannot use the latest dist-tag."
+              exit 1
+            fi
+          else
+            DIST_TAG="${DIST_TAG:-latest}"
+          fi
           if [[ ! "$DIST_TAG" =~ ^(latest|next|beta|rc)$ ]]; then
             echo "::error::Refusing to publish: dist-tag '$DIST_TAG' is not one of latest|next|beta|rc."
             exit 1
           fi
           NAME=$(node -p "require('./package.json').name")
-          VER=$(node -p "require('./package.json').version")
           if npm view "$NAME@$VER" version >/dev/null 2>&1; then
             echo "$NAME@$VER already published; skipping."
           else
