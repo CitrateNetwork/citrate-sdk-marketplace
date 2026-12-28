@@ -4,6 +4,15 @@
 // viem dep just for the types we accept.
 export type { Address, Hex } from 'viem';
 
+export {
+  MARKETPLACE_X402_SANDBOX_ASSET,
+  MARKETPLACE_X402_SANDBOX_NETWORK,
+  sandboxX402Supported,
+  sandboxX402Terms,
+  verifySandboxX402Order,
+  type SandboxX402Order,
+} from './marketplace-x402-sandbox.js';
+
 export { bulkComputeGatewayAbi } from './abi/bulk-compute-gateway.js';
 export { computeMarketplaceAbi } from './abi/compute-marketplace.js';
 export { computePoolTrainingAbi } from './abi/compute-pool-training.js';
