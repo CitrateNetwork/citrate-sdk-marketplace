@@ -84,6 +84,59 @@ describe('sandbox marketplace x402 v2', () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
+  it('distinguishes an unavailable facilitator from an explicitly unsupported rail', async () => {
+    await expect(sandboxX402Supported(responding({
+      kinds: [
+        { scheme: 'exact', x402Version: 1, network: MARKETPLACE_X402_SANDBOX_NETWORK },
+        { scheme: 'upto', x402Version: 2, network: MARKETPLACE_X402_SANDBOX_NETWORK },
+      ],
+    }))).resolves.toBe(false);
+    const unavailable = vi.fn<typeof fetch>().mockRejectedValue(new Error('private transport detail'));
+    await expect(sandboxX402Supported(unavailable)).rejects.toThrow(/^Sandbox x402 facilitator returned no usable response$/);
+    expect(unavailable).toHaveBeenCalledTimes(1);
+  });
+
+  it('requires bounded UTF-8 and valid HTTP status before accepting a provider response', async () => {
+    for (const response of [
+      Response.json({ isValid: true, payer }, { status: 503 }),
+      new Response(new Uint8Array([0xc3, 0x28])),
+      Response.json({ isValid: true, payer, extra: 'x'.repeat(32_768) }),
+    ]) {
+      const fetcher = vi.fn<typeof fetch>().mockResolvedValue(response);
+      await expect(verifySandboxX402Order(order, verifyPayload(), {
+        fetcher, nowSeconds,
+      })).rejects.toThrow(/^Sandbox x402 facilitator returned no usable response$/);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(fetcher.mock.calls[0][0]).toBe(`${facilitator}/verify`);
+    }
+  });
+
+  it('accepts a valid bounded verification response split across a UTF-8 code point', async () => {
+    const bytes = new TextEncoder().encode(JSON.stringify({ isValid: true, payer, extra: { label: 'forêt' } }));
+    const cut = bytes.indexOf(0xc3) + 1;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes.subarray(0, cut));
+        controller.enqueue(bytes.subarray(cut));
+        controller.close();
+      },
+    });
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(stream));
+    await expect(verifySandboxX402Order(order, verifyPayload(), { fetcher, nowSeconds })).resolves.toEqual({
+      status: 'authorization_verified', payer,
+    });
+  });
+
+  it('refuses the same authorization envelope for a second otherwise-identical order', async () => {
+    const fetcher = responding({ isValid: true, payer });
+    await expect(verifySandboxX402Order(order, verifyPayload(), { fetcher, nowSeconds })).resolves.toMatchObject({
+      status: 'authorization_verified',
+    });
+    const second: SandboxX402Order = { ...order, nonce: `0x${'02'.repeat(32)}` };
+    await expect(verifySandboxX402Order(second, verifyPayload(), { fetcher, nowSeconds })).rejects.toThrow(/does not match/);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
   it('fails closed on another payer, invalid signatures and malformed responses', async () => {
     await expect(verifySandboxX402Order(order, verifyPayload(), {
       fetcher: responding({ isValid: true, payer: payee }), nowSeconds,
